@@ -1,4 +1,4 @@
-// Convert the MiniCPM-V 4.7 vision encoder without changing the image grid.
+// Convert supported OpenBMB vision encoders without changing the image grid.
 #include "ggml.h"
 #include "gguf.h"
 #include <cstdio>
@@ -16,14 +16,21 @@ int main(int argc, char ** argv) {
     if (!in) return 1;
     auto kind = gguf_find_key(in, "clip.projector_type");
     auto width = gguf_find_key(in, "clip.vision.feed_forward_length");
-    if (kind < 0 || width < 0 || std::strcmp(gguf_get_val_str(in, kind), "minicpmv4_7") != 0) {
-        std::fprintf(stderr, "expected a MiniCPM-V 4.7 projector\n");
+    const auto name_id = gguf_find_key(in, "general.name");
+    const std::string_view type = kind < 0 ? "" : gguf_get_val_str(in, kind);
+    const bool jev = type == "qwen3vl_merger" && name_id >= 0 &&
+                     std::strcmp(gguf_get_val_str(in, name_id), "MiniCPM-OCR 1.0 Jev") == 0;
+    if (width < 0 || (type != "minicpmv4_7" && type != "minicpm_ocr_1_0" && !jev)) {
+        std::fprintf(stderr, "expected a MiniCPM-V 4.7, MiniCPM-OCR 1.0 or Jev projector\n");
         return 1;
     }
     const int64_t hidden = gguf_get_val_u32(in, width);
     const int64_t padded = GGML_PAD(hidden, ggml_blck_size(GGML_TYPE_Q8_0));
     auto * out = gguf_init_empty();
     gguf_set_kv(out, in);
+    // Jev shares a projector architecture with other Qwen3-VL models. Do
+    // not opt unrelated projectors into the vendor weight layout.
+    if (jev) gguf_set_val_bool(out, "cortex.jev_ime2", true);
     gguf_set_val_u32(out, "general.file_type", GGML_FTYPE_MOSTLY_Q8_0);
     gguf_set_val_u32(out, "clip.vision.feed_forward_length", padded);
     const auto count = gguf_get_n_tensors(in);
@@ -37,7 +44,7 @@ int main(int argc, char ** argv) {
         // A zero neuron needs an extra up row, bias and down column. The
         // independent merger MLP already has a block-aligned hidden width.
         const bool block = key.find("v.blk.") == 0;
-        const bool bias = block && key.find(".ffn_up.bias") != key.npos;
+        const bool bias = hidden != padded && block && key.find(".ffn_up.bias") != key.npos;
         const bool up = block && key.find(".ffn_up.weight") != key.npos;
         const bool down = block && key.find(".ffn_down.weight") != key.npos;
         if (!bias && !(t->type == GGML_TYPE_BF16 && ggml_n_dims(t) == 2)) {

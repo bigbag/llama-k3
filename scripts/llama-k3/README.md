@@ -33,9 +33,22 @@ k3run /usr/bin/env CORTEX_VISION_CACHE=1 "$lib/llama-server" --offline --no-webu
 
 Expect `use_ime2: 1`. `PERFER` is the vendor spelling. Disable TCM on this kernel because its affinity setup fails on A100; this does not disable IME2. Check `/health`, the process's `Cpus_allowed_list` and that `/proc/PID/maps` contains only one distinct `libggml-cpu` path.
 
-- The converter pads MiniCPM-V's FFN with zero channels for Q8_0 blocks. The MTMD loader places eligible matrices on the SpacemiT backend. Keep original projectors for OCR and Jev in separate directories.
+- The converter pads unaligned FFNs with zero channels for Q8_0 blocks. The MTMD loader places eligible matrices on the SpacemiT backend. Keep original projectors for OCR and Jev in separate directories.
 - `CORTEX_VISION_CACHE=1` is for the local server's content-hashed image IDs only. It retains two MiniCPM-V 4.7 canvas embeddings, not answers. Send A, A, B with `cache_prompt:false`: the second A should be faster and B must read the new value.
 - Check a multi-slice broadcast and single-row GET_ROWS with two and nine columns on eight threads after any RVV changes. Jev exercises narrow rows at warmup. Score with `/v1/systemone`, not chat.
+
+## Optional OCR and Jev acceleration
+
+Keep the original projectors for accuracy comparisons. The projector must match the model, even when two source files have the same basename. From this checkout:
+
+```sh
+ocr=$models/MiniCPM-OCR-1.0-gguf
+jev=$models/MiniCPM-OCR-Jev-gguf
+build/bin/minicpm-q8 "$ocr/mmproj-model-f16-4x.gguf" "$ocr/mmproj-k3-q8.gguf"
+build/bin/minicpm-q8 "$jev/mmproj-model-f16.gguf" "$jev/mmproj-k3-q8.gguf"
+```
+
+Pass the corresponding `mmproj-k3-q8.gguf` via `--mmproj`. Check the converter counts (164 for OCR, 98 for Jev), then compare exact readings, character errors and Jev candidate rankings before making it the default. Q8 can change the transcription or score. Do not reuse a score threshold without recalibration.
 
 ## Update safely
 

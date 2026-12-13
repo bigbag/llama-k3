@@ -4735,12 +4735,19 @@ struct mtmd_model_loader {
             // alloc memory and offload data
             // Preallocate only MiniCPM dense weights. The ordinary allocator skips
             // these tensors; embeddings, biases and the convolution remain on CPU.
-            if (model.proj_type == PROJECTOR_TYPE_MINICPMV4_7 && buft == ggml_backend_cpu_buffer_type()) {
+            bool jev_ime2 = false;
+            if (model.proj_type == PROJECTOR_TYPE_QWEN3VL) {
+                get_bool("cortex.jev_ime2", jev_ime2, false);
+            }
+            if ((model.proj_type == PROJECTOR_TYPE_MINICPMV4_7 ||
+                 model.proj_type == PROJECTOR_TYPE_MINICPM_OCR_1_0 || jev_ime2) &&
+                buft == ggml_backend_cpu_buffer_type()) {
                 std::vector<ggml_tensor *> matrices;
                 for (auto * t = ggml_get_first_tensor(model.ctx_data.get()); t; t = ggml_get_next_tensor(model.ctx_data.get(), t)) {
                     if (t->type == GGML_TYPE_Q8_0 && ggml_n_dims(t) == 2 &&
                         (strncmp(t->name, "v.blk.", 6) == 0 || strncmp(t->name, "v.vit_merger.", 13) == 0 ||
-                         strcmp(t->name, "mm.up.weight") == 0 || strcmp(t->name, "mm.down.weight") == 0)) {
+                         strcmp(t->name, "mm.up.weight") == 0 || strcmp(t->name, "mm.down.weight") == 0 ||
+                         (jev_ime2 && (strcmp(t->name, "mm.0.weight") == 0 || strcmp(t->name, "mm.2.weight") == 0)))) {
                         matrices.push_back(t);
                     }
                 }
