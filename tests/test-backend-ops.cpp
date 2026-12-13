@@ -13968,6 +13968,8 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     }
 
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 1, 8, 2, 1, 1, false));
+    test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 2, 8, 1));
+    test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 9, 8, 1));
     // many short rows: one work-group per row pushes the launch range above INT_MAX work-items;
     // keep rows minimal (2 cols for float, one block for quants) so dst stays small
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32,  2, 64, 8500000, 1, 1, false));

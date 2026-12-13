@@ -3012,7 +3012,11 @@ template <typename T> void forward_repeat_dim1(ggml_compute_params * params, ggm
         const int64_t i3 = b / ne2;
         const int64_t i2 = b % ne2;
 
-        T * src_base  = (T *) ((char *) src0->data + i2 * src0->nb[2] + i3 * src0->nb[3]);
+        // This path can also broadcast dims 2 and 3. Index the source
+        // within its own extents, just as the generic REPEAT kernel does.
+        const int64_t src_i2 = i2 % src0->ne[2];
+        const int64_t src_i3 = i3 % src0->ne[3];
+        const T * src_base = (const T *) ((const char *) src0->data + src_i2 * src0->nb[2] + src_i3 * src0->nb[3]);
         T * dst_batch = (T *) ((char *) dst->data + i2 * dst->nb[2] + i3 * dst->nb[3]);
 
         for (int64_t i1 = 0; i1 < ne1; i1++) {
@@ -3081,6 +3085,11 @@ template <typename T> void forward_get_rows(ggml_compute_params * params, ggml_t
     const int cr0 = dc * cols_ith;
     const int cr1 = MIN(cr0 + dc, nc);
 
+    // A single row is split by columns. Excess workers must not pass a
+    // negative column count to memcpy1d (e.g. two Jev logits, eight threads).
+    if (cr0 >= cr1) {
+        return;
+    }
     for (int64_t i = ir0; i < ir1; ++i) {
         const int64_t i12 = i / (ne11 * ne10);
         const int64_t i11 = (i - i12 * ne11 * ne10) / ne10;

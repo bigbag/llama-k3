@@ -828,6 +828,17 @@ struct mtmd_context {
     std::unique_ptr<mtmd_subcontext> ctx_a; // audio
     std::vector<float> out_embd; // image embedding vector
 
+    // Opt in only in llama-server: mtmd-helper assigns SHA-256 IDs to the PNGs.
+    // Other callers may supply arbitrary IDs. Protected by compute_mutex.
+    struct canvas_embedding {
+        std::string id;
+        std::vector<float> data;
+    } canvases[2];
+    const bool cache_canvases = [] {
+        const char * value = std::getenv("CORTEX_VISION_CACHE");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+
     // generation context
     std::unique_ptr<mtmd_subcontext> ctx_gen_a; // audio
 
@@ -4882,6 +4893,33 @@ static int32_t mtmd_batch_encode_impl(mtmd_batch * batch) {
         }
     }
 
+    auto * ctx = batch->ctx;
+    const auto * first = batch->entries.front();
+    const auto * image = first->tokens_image.get();
+    if (ctx->cache_canvases && batch->entries.size() == 1 && image &&
+            image->pos == MTMD_POS_TYPE_CANVAS && ctx->proj_type_v() == PROJECTOR_TYPE_MINICPMV4_7 &&
+            image->id.size() == 64 && image->n_tokens() <= 1024) {
+        // A -> B, B -> C: reuse B regardless of its position, never the text or KV.
+        auto & recent = ctx->canvases[0];
+        auto & older  = ctx->canvases[1];
+        if (older.id == image->id) {
+            std::swap(older, recent);
+        }
+        if (recent.id == image->id) {
+            ctx->gen_ref = {};
+            batch->output_embd = recent.data; // caller gets a mutable buffer
+            LOG_INF("%s: MiniCPM canvas cache hit\n", __func__);
+            return 0;
+        }
+        // Single image: no need to clone the input for batch concatenation.
+        const int32_t status = mtmd_encode_chunk_impl(ctx, first, batch->output_embd);
+        if (status == 0) {
+            older = std::move(recent);
+            recent = {image->id, batch->output_embd};
+            LOG_INF("%s: MiniCPM canvas cache miss\n", __func__);
+        }
+        return status;
+    }
     // represent the whole batch as one single chunk
     mtmd::input_chunk_ptr batch_chunk(mtmd_input_chunk_copy(batch->entries[0]));
     if (batch_chunk->tokens_image) {

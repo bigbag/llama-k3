@@ -4733,6 +4733,34 @@ struct mtmd_model_loader {
             }
 
             // alloc memory and offload data
+            // Preallocate only MiniCPM dense weights. The ordinary allocator skips
+            // these tensors; embeddings, biases and the convolution remain on CPU.
+            if (model.proj_type == PROJECTOR_TYPE_MINICPMV4_7 && buft == ggml_backend_cpu_buffer_type()) {
+                std::vector<ggml_tensor *> matrices;
+                for (auto * t = ggml_get_first_tensor(model.ctx_data.get()); t; t = ggml_get_next_tensor(model.ctx_data.get(), t)) {
+                    if (t->type == GGML_TYPE_Q8_0 && ggml_n_dims(t) == 2 &&
+                        (strncmp(t->name, "v.blk.", 6) == 0 || strncmp(t->name, "v.vit_merger.", 13) == 0 ||
+                         strcmp(t->name, "mm.up.weight") == 0 || strcmp(t->name, "mm.down.weight") == 0)) {
+                        matrices.push_back(t);
+                    }
+                }
+                if (!matrices.empty()) {
+                    auto dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+                    auto reg = ggml_backend_dev_backend_reg(dev);
+                    auto get_extra = (ggml_backend_dev_get_extra_bufts_t)
+                        ggml_backend_reg_get_proc_address(reg, "ggml_backend_dev_get_extra_bufts");
+                    ggml_backend_buffer_type_t ime = nullptr;
+                    for (auto p = get_extra ? get_extra(dev) : nullptr; p && *p; ++p) {
+                        if (strcmp(ggml_backend_buft_name(*p), "CPU_RISCV64_SPACEMIT") == 0) ime = *p;
+                    }
+                    if (ime) {
+                        model.ime_buf.reset(ggml_backend_buft_alloc_buffer_n(ime, matrices.data(), matrices.size()));
+                        if (!model.ime_buf) throw std::runtime_error("cannot allocate MiniCPM IME weights");
+                        ggml_backend_buffer_set_usage(model.ime_buf.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+                        LOG_INF("%s: %zu MiniCPM Q8_0 matrices on %s\n", __func__, matrices.size(), ggml_backend_buft_name(ime));
+                    }
+                }
+            }
             model.buf.reset(ggml_backend_alloc_ctx_tensors_from_buft(model.ctx_data.get(), buft));
             ggml_backend_buffer_set_usage(model.buf.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
             // read the weight from file
@@ -4749,7 +4777,7 @@ struct mtmd_model_loader {
                         throw std::runtime_error(mtmd_format("%s: failed to seek for tensor %s\n", __func__, t->name));
                     }
                     size_t num_bytes = ggml_nbytes(cur);
-                    if (ggml_backend_buft_is_host(buft)) {
+                    if (ggml_backend_buffer_is_host(cur->buffer)) {
                         // for the CPU and Metal backend, we can read directly into the tensor
                         fin.read(reinterpret_cast<char *>(cur->data), num_bytes);
                     } else {

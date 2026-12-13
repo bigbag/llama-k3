@@ -1281,6 +1281,7 @@ struct mtmd_model {
     // weights
     ggml_context_ptr        ctx_data;
     ggml_backend_buffer_ptr buf;
+    ggml_backend_buffer_ptr ime_buf;
     std::map<ggml_backend_dev_t, size_t> mem_weights;
 
     // embeddings
