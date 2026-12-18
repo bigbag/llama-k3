@@ -3,7 +3,14 @@
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$scripts/../.." && pwd)
-models=${1:-$HOME/cortex/.cortex/models}
+if (( $# > 1 )); then
+    echo "usage: $0 [MiniCPM-V-projector-directory]" >&2
+    exit 2
+fi
+if (( $# )) && [[ ! -f "$1/mmproj-model-f16.gguf" ]]; then
+    echo "Missing MiniCPM-V projector: $1/mmproj-model-f16.gguf" >&2
+    exit 1
+fi
 build=$src/build
 flags=(
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
@@ -19,9 +26,11 @@ cmake -S "$src" -B "$build" "${flags[@]}" \
 cmake --build "$build" --target llama-server llama-bench -j "$jobs"
 # GGML probes /proc/self/exe's directory as well as the dynamic linker path.
 # Co-locate the launchers with the native backend to avoid loading two CPU DSOs.
-install -m 755 "$build/bin/llama-server" "$build/bin/llama-bench" "$build/a100/bin/"
+install -C -m 755 "$build/bin/llama-server" "$build/bin/llama-bench" "$build/a100/bin/"
 g++ -O3 -std=c++17 -fopenmp -I"$src/ggml/include" "$scripts/minicpm-q8.cpp" \
     -L"$build/bin" -lggml-base -Wl,-rpath,'$ORIGIN' -o "$build/bin/minicpm-q8"
+if (( $# == 0 )); then exit 0; fi
+models=$1
 output=$models/mmproj-minicpm-k3-q8.gguf
 part=$(mktemp "$output.XXXXXX")
 trap 'rm -f "$part"' EXIT

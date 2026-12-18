@@ -14595,6 +14595,9 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     test_cases.emplace_back(new test_argmax(GGML_TYPE_F32, {100,  10, 1, 1}, false, true));
     test_cases.emplace_back(new test_argmax(GGML_TYPE_F32, {5438,  3, 1, 1}, false, true));
 
+    // Broadcast a single row while also repeating the source across slices and batches.
+    test_cases.emplace_back(new test_repeat(GGML_TYPE_F32, {32, 1, 2, 2}, {1, 3, 2, 2}));
+    test_cases.emplace_back(new test_repeat(GGML_TYPE_F16, {32, 1, 2, 2}, {1, 3, 2, 2}));
     for (int ne3 : {1, 3}) { // CUDA backward pass only supports ne3 == 1
         test_cases.emplace_back(new test_repeat(GGML_TYPE_F32, {10, 5, 4, ne3}, {1, 1, 1, 1}));
         test_cases.emplace_back(new test_repeat(GGML_TYPE_F32, {10, 5, 4, ne3}, {2, 1, 1, 1}));

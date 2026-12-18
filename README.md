@@ -1,4 +1,17 @@
-# llama.cpp
+# llama-k3
+
+Independent [llama.cpp](https://github.com/ggml-org/llama.cpp) fork for **SpacemiT K3** on Bianbu Linux. It builds a dedicated A100 backend with 1024-bit RVV and IME2 and keeps the X100 cores available for other work. Includes a compatible RVV build for comparison, fixes for narrow rows and broadcasts, and optional Q8 vision acceleration for MiniCPM-V, MiniCPM-OCR and Jev.
+
+**[K3 build, launch, benchmark and update guide](scripts/llama-k3/README.md)**
+
+```sh
+JOBS=8 scripts/llama-k3/build.sh
+scripts/llama-k3/run.sh bench -m /path/to/model.gguf -p 128 -n 32 -r 2
+```
+
+Builds do not require model files. The launcher pins both backends to A100 and defaults to RVV with IME2 based on [short benchmarks](scripts/llama-k3/README.md#why-default-to-rvv-on-a100). Set `K3_BACKEND=a100` to compare the dedicated compiler profile. Never run the native backend on X100. The upstream introduction below describes the general project, not K3 release binaries.
+
+## llama.cpp
 
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
 
